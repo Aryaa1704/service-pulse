@@ -4,7 +4,16 @@ An operations lead's first page of the morning: traffic, weighted error rate, kn
 
 [Live dashboard](https://service-pulse-aryaa1704.vercel.app) · [Source](https://github.com/Aryaa1704/service-pulse)
 
-The first investigation is search. Its weighted error rate rose from 0.84% on October 17–23 to 2.70% on October 24–30. Select **Investigate service** to isolate its trend. Orange points mark incomplete data.
+**Investigate [search](https://service-pulse-aryaa1704.vercel.app/?service=search&from=2026-10-17&to=2026-10-30) first.** Its traffic fell 2.6% while it recorded 28,661 more errors. The slowdown makes it worth checking deployment history and error logs. The snapshot alone cannot establish a cause.
+
+| Search | Oct 17–23 | Oct 24–30 |
+| --- | ---: | ---: |
+| Requests | 1,605,568 | 1,564,182 |
+| Errors | 13,495 | 42,156 |
+| Weighted error rate | 0.84% | 2.70% |
+| Median of daily p95 values | 264 ms | 1,102 ms |
+
+Try [October 19 for web-gateway](https://service-pulse-aryaa1704.vercel.app/?service=web-gateway&from=2026-10-19&to=2026-10-19) to see how a missing report differs from a day with zero traffic. The coverage link opens an explanation.
 
 ## Run
 
@@ -47,7 +56,7 @@ Invalid metric values are excluded only from their metric. Invalid dates/identif
 
 Error rate = `sum(errors) / sum(requests) * 100`, with a null result for zero traffic. A daily chart follows the same rule. Missing service-days remain chart gaps rather than fabricated zeroes. Coverage assumes one service-day record because that is the supplied dataset's grain; multiple regions per service would require a revised coverage model.
 
-Daily p95 values cannot be combined to compute a true monthly p95 without distributions. The table explicitly shows **maximum daily p95**, excluding missing observations. An asterisk and tooltip mark incomplete latency/spend values.
+Daily p95 values cannot be combined to compute a true monthly p95 without distributions. The table shows **maximum daily p95**, excluding missing observations. The alert compares the median of seven daily p95 values in each week. If either week lacks a latency sample, it omits that comparison while retaining valid traffic and error counts. Orange points mark incomplete days with usable values. An asterisk marks partial totals or missing latency samples.
 
 ## What deserves attention?
 

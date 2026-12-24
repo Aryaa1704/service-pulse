@@ -81,27 +81,36 @@ async function load(initial = false) {
   }
 }
 function render() {
-  const { summary: s } = data;
+  const { summary: s, coverage } = data;
+  const missing = coverage.expected - coverage.actual;
+  const gaps = data.daily.filter((d) => d.missingServices.length);
+  const coverageNote = $('coverage-note');
+  coverageNote.hidden = !missing;
+  coverageNote.textContent = missing
+    ? `${coverage.actual} of ${coverage.expected} service-days reported. Missing ${gaps.map((d) => d.missingServices.join(', ') + ' on ' + dateLabel(d.date)).join(' · ')}.`
+    : '';
   $('snapshot').textContent =
     `Snapshot · ${dateLabel(data.bounds.to)} ${data.bounds.to.slice(0, 4)}`;
   $('nav-count').textContent = data.services.length;
   $('range-label').textContent =
     `${dateLabel(data.filters.from)} — ${dateLabel(data.filters.to)} ${data.filters.to.slice(0, 4)}`;
   $('requests').textContent = s.samples ? compact.format(s.requests) : '—';
-  $('requests').title = fmt.format(s.requests);
-  $('requests-note').textContent =
-    `${fmt.format(s.requests)} requests · ${data.byService.length} ${data.byService.length === 1 ? 'service' : 'services'}`;
+  $('requests').title = s.samples ? fmt.format(s.requests) : 'Unavailable';
+  $('requests-note').textContent = s.samples
+    ? `${fmt.format(s.requests)} requests · ${data.byService.length} ${data.byService.length === 1 ? 'service' : 'services'}`
+    : 'No traffic data';
   $('error-rate').textContent = pct(s.errorRate);
-  $('errors-note').textContent =
-    `${fmt.format(s.errors)} errors${s.incompleteTraffic ? ' · incomplete counts' : ' · weighted by traffic'}`;
+  $('errors-note').textContent = s.samples
+    ? `${fmt.format(s.errors)} errors${s.incompleteTraffic ? ' · incomplete counts' : ' · weighted by traffic'}`
+    : 'No error data';
   $('cost').textContent = s.cost === null ? '—' : money.format(s.cost);
   $('cost-note').textContent =
     s.cost === null
       ? 'Spend unavailable'
-      : s.missingCost
-        ? `Partial total · ${s.missingCost} invalid cost excluded`
+      : missing || s.missingCost
+        ? `Partial total · ${missing + s.missingCost} of ${coverage.expected} costs unavailable`
         : 'USD · across selected services';
-  $('cost-note').className = s.missingCost ? 'warning' : '';
+  $('cost-note').className = missing || s.missingCost ? 'warning' : '';
   $('service-count').textContent = data.byService.length;
   renderInsight();
   renderChart();
@@ -110,21 +119,47 @@ function render() {
     el('span', `${data.coverage.actual} / ${data.coverage.expected} expected service-day records`),
     el('span', 'Source: service-usage.json'),
   );
-  $('issue-count').textContent =
-    `${data.issues.length} ${data.issues.length === 1 ? 'note' : 'notes'}`;
+  const count = data.issues.length + gaps.length;
+  $('issue-count').textContent = `${count} ${count === 1 ? 'note' : 'notes'}`;
   $('issues').replaceChildren(
     ...data.issues.map((i) =>
       el('li', `${i.date} · ${i.service} · source row ${i.row}: ${i.message}`),
     ),
   );
-  const gaps = data.daily.filter((d) => d.missingServices.length);
   gaps.forEach((d) =>
     $('issues').append(el('li', d.date + ' · Missing records for ' + d.missingServices.join(', '))),
   );
-  if (gaps.length) $('issue-count').textContent = data.issues.length + gaps.length + ' notes';
   if (!gaps.length && !data.issues.length)
     $('issues').append(el('li', 'No data-quality issues detected in this selection.'));
 }
+
+function weeklyImpact(target) {
+  const { previous, recent } = target.comparison;
+  const extra = recent.errors - previous.errors;
+  const traffic = (recent.requests / previous.requests - 1) * 100;
+  const errors =
+    extra === 0
+      ? 'Unchanged error count'
+      : `${fmt.format(Math.abs(extra))} ${extra > 0 ? 'more' : 'fewer'} errors`;
+  const volume =
+    Math.abs(traffic) < 0.05
+      ? 'traffic steady'
+      : `traffic ${traffic > 0 ? 'up' : 'down'} ${Math.abs(traffic).toFixed(1)}%`;
+  const latency =
+    previous.medianDailyP95 !== null && recent.medianDailyP95 !== null
+      ? `Median daily p95 latency: ${fmt.format(previous.medianDailyP95)} → ${fmt.format(recent.medianDailyP95)} ms.`
+      : 'Latency comparison unavailable.';
+  const dates = (week) => `${dateLabel(week.start)}–${dateLabel(week.end)}`;
+  return [
+    el(
+      'h2',
+      `${target.service} · Error rate rose from ${pct(previous.errorRate)} to ${pct(recent.errorRate)}`,
+    ),
+    el('p', `${errors}, ${volume}. ${latency}`, 'impact'),
+    el('p', `${dates(previous)} vs ${dates(recent)}. Check recent deployments and error logs.`),
+  ];
+}
+
 function renderInsight() {
   const target = data.byService.find((s) => s.attention);
   const box = $('insight');
@@ -133,13 +168,7 @@ function renderInsight() {
   box.append(el('span', target ? '!' : 'i', 'insight-mark'));
   const content = el('div');
   if (target) {
-    content.append(
-      el('h2', `${target.service} needs a closer look`),
-      el(
-        'p',
-        `Error rate rose from ${pct(target.previousRate)} to ${pct(target.recentRate)} (+${target.change.toFixed(2)} pp) over the latest two 7-day windows. Check recent deployments and error logs.`,
-      ),
-    );
+    content.append(...weeklyImpact(target));
     const button = el('button', 'Investigate service ↗');
     button.type = 'button';
     button.onclick = () => investigate(target.service);
@@ -147,26 +176,37 @@ function renderInsight() {
     if (data.filters.service !== target.service) box.append(button);
   } else {
     if (!data.byService.length) {
+      const gap = data.coverage.expected > 0;
       content.append(
-        el('h2', 'No records in this selection'),
-        el('p', 'Clear the search or reset filters to see all services.'),
+        el('h2', gap ? 'No usage records received' : 'No services match these filters'),
+        el(
+          'p',
+          gap
+            ? 'Usage is unknown. Check the data feed or choose another date.'
+            : 'Clear the search or reset filters to see all services.',
+        ),
       );
       box.append(content);
       return;
     }
-    const comparable = data.byService.some((s) => s.change !== null);
+    const comparable = data.byService.filter((s) => s.comparison).length;
+    const short = data.daily.length < 14;
     content.append(
       el(
         'h2',
         comparable
-          ? 'No worsening-service flags in this selection'
-          : 'More history needed for a trend comparison',
+          ? 'No sharp increase in error rate'
+          : short
+            ? 'Select at least 14 days to compare weeks'
+            : 'Weekly comparison unavailable',
       ),
       el(
         'p',
         comparable
-          ? 'No service crossed the +0.50 percentage-point rule. Review the breakdown for absolute error rates; this does not imply all services are healthy.'
-          : 'Choose a range with two complete 7-day windows ending on the selected end date to compare error rates.',
+          ? `Compared ${comparable} of ${data.byService.length} services. None rose by 0.50 percentage points or more.`
+          : short
+            ? 'The comparison uses the last seven days and the seven days before them.'
+            : 'The last two weeks need complete daily counts and traffic in both weeks. Check data quality below.',
       ),
     );
     box.append(content);
@@ -177,7 +217,13 @@ function renderTable() {
   tbody.replaceChildren();
   if (!data.byService.length) {
     const tr = el('tr');
-    const td = el('td', 'No matching services. Try resetting your filters.', 'empty');
+    const td = el(
+      'td',
+      data.coverage.expected
+        ? 'No records for these dates.'
+        : 'No matching services. Try resetting your filters.',
+      'empty',
+    );
     td.colSpan = 6;
     tr.append(td);
     tbody.append(tr);
@@ -190,7 +236,9 @@ function renderTable() {
     button.type = 'button';
     button.setAttribute('aria-label', `Filter to ${s.service}`);
     const name = el('span', s.service);
-    name.append(el('span', s.regions.join(', '), 'service-region'));
+    const partial = s.samples < data.daily.length;
+    const days = partial ? ` · ${s.samples}/${data.daily.length} days` : '';
+    name.append(el('span', s.regions.join(', ') + days, 'service-region'));
     button.append(el('span', s.service.slice(0, 2).toUpperCase(), 'service-avatar'), name);
     button.onclick = () => investigate(s.service);
     nameCell.append(button);
@@ -204,8 +252,12 @@ function renderTable() {
       el(
         'span',
         s.change === null
-          ? 'Insufficient history'
-          : `${s.change > 0 ? '+' : ''}${s.change.toFixed(2)} pp`,
+          ? data.daily.length < 14
+            ? 'Needs 14 days'
+            : 'Incomplete data'
+          : Math.abs(s.change) < 0.005
+            ? '0.00 pp'
+            : `${s.change > 0 ? '+' : ''}${s.change.toFixed(2)} pp`,
         `change ${s.change >= 0.5 ? 'up' : s.change < 0 ? 'down' : ''}`,
       ),
     );
@@ -217,17 +269,22 @@ function renderTable() {
           ? '—'
           : `${fmt.format(s.maxDailyP95)} ms${s.missingLatency ? '*' : ''}`,
       ),
-      el('td', `${s.cost === null ? '—' : money.format(s.cost)}${s.missingCost ? '*' : ''}`),
+      el(
+        'td',
+        s.cost === null ? '—' : money.format(s.cost) + (s.missingCost || partial ? '*' : ''),
+      ),
     );
     if (s.missingLatency)
       tr.children[4].title = `${s.missingLatency} missing latency sample(s) excluded`;
-    if (s.missingCost) tr.children[5].title = 'Partial total: invalid cost excluded';
+    if (s.missingCost || partial) tr.children[5].title = 'Missing or invalid costs excluded';
     tbody.append(tr);
   });
 }
 function renderChart() {
   const container = $('chart');
   container.replaceChildren();
+  document.querySelector('.chart-footer').hidden =
+    !data.summary.samples || (metric === 'cost' && data.summary.cost === null);
   const labels = {
     errorRate: ['Daily error rate', 'Weighted errors across selected services'],
     requests: ['Daily requests', 'Traffic volume across selected services'],
@@ -373,6 +430,11 @@ new ResizeObserver((entries) => {
   }
 }).observe($('chart'));
 document
-  .querySelector('a[href="#quality"]')
-  .addEventListener('click', () => ($('quality').open = true));
+  .querySelectorAll('a[href="#quality"]')
+  .forEach((link) => link.addEventListener('click', () => ($('quality').open = true)));
+$('quality').addEventListener('toggle', () => {
+  document.querySelector('.details-toggle').textContent = $('quality').open
+    ? 'Hide details −'
+    : 'View details +';
+});
 load(true);

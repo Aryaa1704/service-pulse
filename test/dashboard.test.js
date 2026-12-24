@@ -78,6 +78,47 @@ test('search deterioration is surfaced, incomplete comparison windows are not in
   const short = dashboard(dataset, new URLSearchParams('from=2026-10-25&to=2026-10-30'));
   assert.ok(short.byService.every((r) => r.change === null && !r.attention));
 });
+
+test('weekly impact is aligned to the selected end date and based on actual counts', () => {
+  const result = dashboard(dataset, new URLSearchParams('service=search'));
+  const { previous, recent } = result.byService[0].comparison;
+  assert.equal(previous.start, '2026-10-17');
+  assert.equal(recent.end, '2026-10-30');
+  assert.equal(recent.errors - previous.errors, 28661);
+  assert.equal(((recent.requests / previous.requests - 1) * 100).toFixed(1), '-2.6');
+  assert.deepEqual([previous.medianDailyP95, recent.medianDailyP95], [264, 1102]);
+  const earlier = dashboard(dataset, new URLSearchParams('service=search&to=2026-10-20'));
+  assert.equal(earlier.byService[0].comparison.previous.start, '2026-10-07');
+  assert.equal(earlier.byService[0].attention, false);
+});
+
+test('a missing latency sample suppresses only the affected latency comparison', () => {
+  const result = dashboard(dataset, new URLSearchParams('service=auth-api&to=2026-10-21'));
+  const service = result.byService[0];
+  assert.equal(service.comparison.recent.medianDailyP95, null);
+  assert.ok(service.comparison.previous.medianDailyP95 > 0);
+  assert.ok(Number.isFinite(service.change));
+});
+
+test('missing service-day, unmatched filter and real zero traffic remain distinguishable', () => {
+  const gap = dashboard(
+    dataset,
+    new URLSearchParams('service=web-gateway&from=2026-10-19&to=2026-10-19'),
+  );
+  assert.deepEqual(gap.coverage, { actual: 0, expected: 1 });
+  assert.equal(gap.daily[0].missing, true);
+  assert.deepEqual(dashboard(dataset, new URLSearchParams('q=not-here')).coverage, {
+    actual: 0,
+    expected: 0,
+  });
+  const zero = dashboard(normalizeData([{ ...sample, requests: 0, errors: 0 }]));
+  assert.deepEqual(zero.coverage, { actual: 1, expected: 1 });
+  assert.equal(zero.daily[0].missing, false);
+  assert.equal(zero.daily[0].requests, 0);
+  assert.equal(zero.daily[0].errorRate, null);
+  const gateway = dashboard(dataset, new URLSearchParams('service=web-gateway'));
+  assert.equal(gateway.byService[0].comparison, null);
+});
 test('missing cost is distinct from free usage and the gateway gap stays visible', () => {
   const result = dashboard(
     dataset,
