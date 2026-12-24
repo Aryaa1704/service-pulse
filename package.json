@@ -1,0 +1,14 @@
+{
+  "name": "service-pulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An actionable operations dashboard for the ID8NXT take-home",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

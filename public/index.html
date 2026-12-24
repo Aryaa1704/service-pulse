@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f7f9" />
+    <title>Service Pulse · Operations overview</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Service Pulse home"
+        ><span class="brand-mark">p.</span>pulse<span class="brand-dot">/</span></a
+      >
+      <div class="workspace">
+        <span class="workspace-icon">O</span>
+        <div>Operations<span>Service workspace</span></div>
+      </div>
+      <p class="nav-label">WORKSPACE</p>
+      <a class="nav-item active" href="/" aria-current="page"><span>▦</span> Overview</a>
+      <a class="nav-item" href="#services"
+        ><span>▤</span> Services <span class="nav-count" id="nav-count">8</span></a
+      >
+      <a class="nav-item" href="#quality"><span>◇</span> Data quality</a>
+      <div class="sidebar-bottom">
+        <span class="dataset-dot"></span> Static dataset
+        <div>October 2026 · Take-home</div>
+      </div>
+    </aside>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>Workspace <span>/</span> <strong>Overview</strong></div>
+        <span class="top-tag">OPERATIONS CONSOLE</span>
+      </header>
+      <main>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">YOUR MORNING BRIEF</p>
+            <h1>Operations overview<span>.</span></h1>
+            <p>Know what needs your attention. Then get on with your day.</p>
+          </div>
+          <span class="snapshot" id="snapshot">Loading snapshot…</span>
+        </div>
+        <form class="filters" id="filters">
+          <label
+            >Service<select id="service" name="service">
+              <option value="">All services</option>
+            </select></label
+          >
+          <label class="search-label"
+            >Search services<input
+              id="search"
+              name="q"
+              type="search"
+              placeholder="Search by name…"
+              autocomplete="off"
+          /></label>
+          <div class="date-fields">
+            <label>From<input id="from" name="from" type="date" required /></label><span>—</span
+            ><label>To<input id="to" name="to" type="date" required /></label>
+          </div>
+          <button class="button primary" type="submit">Apply filters <span>↗</span></button
+          ><button class="reset" type="button" id="reset-filters">Reset</button>
+        </form>
+        <div id="status" class="status" role="status" aria-live="polite">Loading service data…</div>
+        <div id="dashboard" hidden>
+          <div class="section-top">
+            <h2>At a glance</h2>
+            <span id="range-label"></span>
+          </div>
+          <section class="metrics" aria-label="Key metrics">
+            <article class="metric">
+              <div class="metric-title">Total requests<span>↗</span></div>
+              <strong id="requests">—</strong>
+              <p id="requests-note"></p>
+            </article>
+            <article class="metric">
+              <div class="metric-title">Error rate<span class="metric-symbol">%</span></div>
+              <strong id="error-rate">—</strong>
+              <p id="errors-note"></p>
+            </article>
+            <article class="metric">
+              <div class="metric-title">Known spend<span class="metric-symbol">$</span></div>
+              <strong id="cost">—</strong>
+              <p id="cost-note"></p>
+            </article>
+          </section>
+          <section class="insight" id="insight" aria-label="Operational insight"></section>
+          <section class="panel trend">
+            <div class="panel-heading">
+              <div>
+                <h2>Daily performance</h2>
+                <p id="chart-subtitle">Weighted errors across selected services</p>
+              </div>
+              <div class="segmented" role="group" aria-label="Chart metric">
+                <button type="button" data-metric="errorRate" aria-pressed="true">Error rate</button
+                ><button type="button" data-metric="requests" aria-pressed="false">Requests</button
+                ><button type="button" data-metric="cost" aria-pressed="false">Spend</button>
+              </div>
+            </div>
+            <div id="chart" class="chart"></div>
+            <div class="chart-footer">
+              <span><i></i> <span id="legend">Daily error rate</span></span
+              ><span>Hover or focus a day for details</span>
+            </div>
+          </section>
+          <section class="panel" id="services">
+            <div class="panel-heading">
+              <div>
+                <h2>Service breakdown <span class="count" id="service-count"></span></h2>
+                <p>Prioritized by worsening error rate, then overall error rate.</p>
+              </div>
+              <span class="table-hint">Select a service to investigate ↗</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Service / region</th>
+                    <th scope="col">Requests</th>
+                    <th scope="col">Error rate</th>
+                    <th scope="col">
+                      7d change
+                      <abbr title="Percentage points, latest 7 days vs previous 7 days">ⓘ</abbr>
+                    </th>
+                    <th scope="col">
+                      Max daily p95
+                      <abbr title="Maximum reported daily p95; not an aggregate percentile">ⓘ</abbr>
+                    </th>
+                    <th scope="col">Known spend</th>
+                  </tr>
+                </thead>
+                <tbody id="service-rows"></tbody>
+              </table>
+            </div>
+            <div class="table-footer" id="coverage"></div>
+          </section>
+          <details class="quality panel" id="quality">
+            <summary>
+              <span
+                ><span class="quality-icon">◇</span> Data quality & methodology
+                <span class="count" id="issue-count"></span></span
+              ><span class="details-toggle">View details +</span>
+            </summary>
+            <div class="quality-body">
+              <p>
+                Missing values stay missing. Error rate is total errors ÷ total requests from
+                records with both counts. Spend excludes invalid costs. Daily p95 values cannot be
+                combined into a period p95, so the table shows their maximum.
+              </p>
+              <ul id="issues"></ul>
+              <p class="method-note">
+                Attention rule: error rate rises by at least 0.50 percentage points over two
+                complete 7-day windows ending on your selected end date. This is a triage heuristic,
+                not an SLA or incident declaration. Coverage expects one record per selected service
+                per day for this dataset.
+              </p>
+            </div>
+          </details>
+          <footer class="page-footer">
+            <span>Built for a clearer first ten minutes.</span
+            ><a href="/api/usage" target="_blank" rel="noopener">Inspect source data ↗</a>
+          </footer>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

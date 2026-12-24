@@ -1,0 +1,6 @@
+artifacts/
+test/
+SUBMISSION.md
+README.md
+server.js
+.env*
